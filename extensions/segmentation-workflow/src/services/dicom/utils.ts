@@ -57,12 +57,10 @@ export function retrieveUserName(): string {
 
   const azureADKey = `oidc.user:${authority}:${clientId}`;
 
-  console.log("Constructed Key:", azureADKey);
-
   const rawData = sessionStorage.getItem(azureADKey);
   
   if (!rawData) {
-    console.error("Could not find data for key. Double check the dots/colons.");
+    console.error('No OIDC session found: the author will be recorded as unknown.');
     return '';
   }
 
@@ -72,15 +70,13 @@ export function retrieveUserName(): string {
     
     const rawName = parsed.profile?.name || '';
     
-    console.log("Found User:", rawName);
-
     const name = rawName
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
 
     return name;
-  } catch (error) {
-    console.error("Error parsing session data:", error);
+  } catch {
+    console.error('The OIDC session could not be read: the author will be recorded as unknown.');
     return '';
   }
 }
