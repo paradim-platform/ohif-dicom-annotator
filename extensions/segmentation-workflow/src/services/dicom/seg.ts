@@ -3,6 +3,7 @@ import { segmentation as cornerstoneToolsSegmentation } from '@cornerstonejs/too
 import { cache, metaData } from '@cornerstonejs/core';
 import dcmjs from 'dcmjs';
 import { SegmentCharacteristics } from '../../components/SegmentationTable/characteristicStore';
+import { assertFramePositionsMatch, sortByPosition } from './slicePositions';
 import {
   ExportedSegment,
   ViewerSegment,
@@ -28,7 +29,7 @@ export function createDicomSEG(
 
   const { imageIds } = segmentation.representationData.Labelmap;
 
-  const segImages = imageIds.map(imageId => cache.getImage(imageId));
+  const segImages = sortByPosition(imageIds.map(imageId => cache.getImage(imageId)));
   const referencedImages = segImages.map(image => cache.getImage(image.referencedImageId));
   const labelmaps2D = [];
 
@@ -121,6 +122,7 @@ export function createDicomSEG(
   );
 
   assertSegmentsMatch(generatedSegmentation.dataset, exportedSegments);
+  assertFramePositionsMatch(generatedSegmentation.dataset, labelmap3D.labelmaps2D, segImages);
 
   return { segmentation: generatedSegmentation, exportedSegments };
 }

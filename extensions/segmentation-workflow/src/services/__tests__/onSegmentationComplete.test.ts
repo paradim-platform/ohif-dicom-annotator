@@ -92,7 +92,7 @@ function answers(finding, site: number, comment?: string) {
 }
 
 // Each drawn segment is a square on two slices; its area identifies it in the pixel data.
-function draw(segmentIndices: number[]) {
+function draw(segmentIndices: number[], positions = [...Array(SLICES).keys()].map(i => -i * 2)) {
   mockImages.clear();
   mockMetadata.clear();
   mockLabelmapImageIds = [];
@@ -115,7 +115,7 @@ function draw(segmentIndices: number[]) {
       imageId, voxelManager: { getScalarData: () => new Int16Array(SIZE * SIZE) },
     });
 
-    const position = [-10, -10, -slice * 2];
+    const position = [-10, -10, positions[slice]];
     mockMetadata.set(`STUDY_DATA|${imageId}`, {
       StudyInstanceUID: study.StudyInstanceUID, StudyDate: '20260101', StudyTime: '120000',
       StudyID: 'No Study ID', AccessionNumber: '', ReferringPhysicianName: '',
@@ -304,6 +304,35 @@ describe('references from the report to the segments', () => {
     expect(findings(first)).toEqual([expected(1, 1, SOLID), expected(2, 3, CYST)]);
     expect(findings(second)).toEqual(findings(first));
     expect(second.seg.SOPInstanceUID).not.toBe(first.seg.SOPInstanceUID);
+  });
+});
+
+describe('positions of the frames', () => {
+  // A segment of index i is drawn on the slices i and i + 1 of the viewer.
+  const drawnAt = ({ seg }, positions) =>
+    list(seg.PerFrameFunctionalGroupsSequence).map(frame => {
+      const number = Number(list(frame.SegmentIdentificationSequence)[0].ReferencedSegmentNumber);
+      const z = Number(list(frame.PlanePositionSequence)[0].ImagePositionPatient[2]);
+      return { number, slice: positions.indexOf(z) };
+    });
+
+  it.each([
+    ['decreasing', [10, 8, 6, 4, 2, 0]],
+    ['increasing', [0, 2, 4, 6, 8, 10]],
+    ['increasing, with a missing slice', [0, 2, 4, 8, 10, 12]],
+  ])('are those of the slices drawn when they are ordered by %s position', (order, positions) => {
+    draw([1, 3], positions);
+    characterize(1, SOLID);
+    characterize(3, CYST);
+    const result = complete(`positions-${order.replace(/\W+/g, '-')}`, [1, 3]);
+
+    expect(result.message.type).toBe('success');
+    expect(new Set(drawnAt(result, positions))).toEqual(
+      new Set([
+        { number: 1, slice: 1 }, { number: 1, slice: 2 },
+        { number: 2, slice: 3 }, { number: 2, slice: 4 },
+      ])
+    );
   });
 });
 
