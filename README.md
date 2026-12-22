@@ -39,7 +39,7 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 - The segmentation menu gains two actions:
   - **Complete Segmentation** — sends the SEG and SR to the connected PACS/server.
   - **Complete and Download** — saves both files locally.
-- The mode restricts itself to studies that contain a CT series.
+- The mode restricts itself to studies that contain a CT or MR series.
 
 ---
 
@@ -129,9 +129,9 @@ characteristicOptionsList: [
 A configuration is invalid (and will throw when the dialog opens) if any question has no choices,
 if no question is marked `isSegmentationLabel: true`, or if a concept exceeds the DICOM limits.
 
-Because the first choice of a visible question is auto-selected, **put your "not answered" / "N/A"
-option first** if you want to be able to tell a deliberate answer from a default one — that is what
-the example config does.
+The first choice of a visible question is auto-selected, so a question left untouched is saved with
+its first choice. Put a "not answered" option first where a deliberate answer must be told apart from
+a default one. The example does so for the location, while its other questions default to "no".
 
 ---
 
@@ -153,11 +153,11 @@ This adds the two packages to `platform/app/pluginConfig.json`:
 {
   "extensions": [
     // ...
-    { "packageName": "segmentation-workflow", "version": "0.0.1" }
+    { "packageName": "segmentation-workflow", "version": "1.0.0" }
   ],
   "modes": [
     // ...
-    { "packageName": "seg-workflow", "version": "0.0.1" }
+    { "packageName": "seg-workflow", "version": "1.0.0" }
   ]
 }
 ```
@@ -207,7 +207,7 @@ Both steps run on every pull request.
 - Answers are not persisted across a page reload, and re-opening an already-stored SEG does not
   reload its SR answers into the panel — completing again produces new SEG/SR instances rather than
   updating the previous ones.
-- The mode only applies to studies containing a CT and MR series.
+- The mode only applies to studies containing a CT or MR series.
 - The example coding scheme `99PARADIM` is a local, non-registered designator used
   for concepts with no SCT/RadLex equivalent. Replace it with your own registered scheme if the
   data leaves your institution.
