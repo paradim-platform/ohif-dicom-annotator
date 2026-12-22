@@ -151,17 +151,26 @@ function characterize(index: number, finding, comment?: string) {
   store().setSegmentCharacteristics('seg', String(index), answers(finding, index, comment) as any);
 }
 
-function complete(name: string, segmentIndices: number[]) {
+async function complete(name: string, segmentIndices: number[], refuse = (_dataset): boolean => false) {
   const stored = [];
   const show = jest.fn();
   const segments = Object.fromEntries(
     segmentIndices.map(i => [i, { segmentIndex: i, label: labels.get(i) ?? 'TODO' }])
   );
 
-  onSegmentationComplete(
+  await onSegmentationComplete(
     'seg',
     store().segmentations.find(s => s.segmentationId === 'seg'),
-    { store: { dicom: dataset => stored.push(dataset) } },
+    {
+      store: {
+        dicom: async dataset => {
+          if (refuse(dataset)) {
+            throw new Error('Refused by the archive');
+          }
+          stored.push(dataset);
+        },
+      },
+    },
     {
       services: {
         segmentationService: {
@@ -183,7 +192,7 @@ function complete(name: string, segmentIndices: number[]) {
     );
   }
   const [seg, sr] = files.map(read);
-  return { seg, sr, stored, message: show.mock.calls[0][0] };
+  return { seg, sr, stored, message: show.mock.calls.at(-1)[0] };
 }
 
 // Same steps as the DICOMweb data source of OHIF
@@ -261,53 +270,53 @@ beforeEach(() => {
 });
 
 describe('references from the report to the segments', () => {
-  it('describes segments characterized in order', () => {
+  it('describes segments characterized in order', async () => {
     draw([1, 2, 3]);
     characterize(1, SOLID, 'Free text comment');
     characterize(2, NON_SOLID);
     characterize(3, CYST);
 
-    expect(findings(complete('in-order', [1, 2, 3]))).toEqual([
+    expect(findings(await complete('in-order', [1, 2, 3]))).toEqual([
       expected(1, 1, SOLID), expected(2, 2, NON_SOLID), expected(3, 3, CYST),
     ]);
   });
 
-  it('describes segments characterized out of order, including two of the same type', () => {
+  it('describes segments characterized out of order, including two of the same type', async () => {
     draw([1, 2, 3]);
     characterize(3, SOLID);
     characterize(1, SOLID);
     characterize(2, CYST);
 
-    expect(findings(complete('out-of-order', [1, 2, 3]))).toEqual([
+    expect(findings(await complete('out-of-order', [1, 2, 3]))).toEqual([
       expected(1, 1, SOLID), expected(2, 2, CYST), expected(3, 3, SOLID),
     ]);
   });
 
-  it('describes the remaining segments after one was deleted (dcmjs issue 339)', () => {
+  it('describes the remaining segments after one was deleted (dcmjs issue 339)', async () => {
     draw([1, 3]);
     characterize(3, CYST);
     characterize(2, SOLID);
     characterize(1, SOLID);
     store().deleteSegmentCharacteristics('seg', '2');
 
-    expect(findings(complete('deleted', [1, 3]))).toEqual([expected(1, 1, SOLID), expected(2, 3, CYST)]);
+    expect(findings(await complete('deleted', [1, 3]))).toEqual([expected(1, 1, SOLID), expected(2, 3, CYST)]);
   });
 
-  it('ignores an empty segment that was not characterized', () => {
+  it('ignores an empty segment that was not characterized', async () => {
     draw([2]);
     characterize(2, SOLID);
 
-    expect(findings(complete('empty', [1, 2]))).toEqual([expected(1, 2, SOLID)]);
+    expect(findings(await complete('empty', [1, 2]))).toEqual([expected(1, 2, SOLID)]);
   });
 
-  it('gives the same references and tracking UIDs when exported twice', () => {
+  it('gives the same references and tracking UIDs when exported twice', async () => {
     draw([1, 3]);
     characterize(3, CYST);
     characterize(1, SOLID);
 
-    const first = complete('first', [1, 3]);
+    const first = await complete('first', [1, 3]);
     characterize(3, CYST, 'Edited after the first export');
-    const second = complete('second', [1, 3]);
+    const second = await complete('second', [1, 3]);
     const trackingUIDs = ({ seg }) => list(seg.SegmentSequence).map(s => s.TrackingUID);
 
     expect(findings(first)).toEqual([expected(1, 1, SOLID), expected(2, 3, CYST)]);
@@ -330,11 +339,11 @@ describe('positions of the frames', () => {
     ['decreasing', [10, 8, 6, 4, 2, 0]],
     ['increasing', [0, 2, 4, 6, 8, 10]],
     ['increasing, with a missing slice', [0, 2, 4, 8, 10, 12]],
-  ])('are those of the slices drawn when they are ordered by %s position', (order, positions) => {
+  ])('are those of the slices drawn when they are ordered by %s position', async (order, positions) => {
     draw([1, 3], positions);
     characterize(1, SOLID);
     characterize(3, CYST);
-    const result = complete(`positions-${order.replace(/\W+/g, '-')}`, [1, 3]);
+    const result = await complete(`positions-${order.replace(/\W+/g, '-')}`, [1, 3]);
 
     expect(result.message.type).toBe('success');
     expect(new Set(drawnAt(result, positions))).toEqual(
@@ -351,24 +360,45 @@ describe('segmentations that can not be exported', () => {
     ['a drawn segment is not characterized', [1, 2], [2], 'Segment 1 (TODO) is not characterized.'],
     ['a characterized segment is empty', [2], [1, 2], 'was not drawn.'],
     ['nothing is drawn', [], [], 'The segmentation is empty.'],
-  ])('stores nothing when %s', (_, drawn, characterized, message) => {
+  ])('stores nothing when %s', async (_, drawn, characterized, message) => {
     draw(drawn);
     characterized.forEach(i => characterize(i, SOLID));
-    const result = complete('refused', [1, 2]);
+    const result = await complete('refused', [1, 2]);
 
     expect(result.stored).toEqual([]);
     expect(result.message.type).toBe('error');
     expect(result.message.message).toContain(message);
   });
 
-  it('stores nothing when a label differs from the characterization', () => {
+  it('stores nothing when a label differs from the characterization', async () => {
     draw([1]);
     characterize(1, SOLID);
     labels.set(1, 'renamed');
 
-    const result = complete('refused', [1]);
+    const result = await complete('refused', [1]);
 
     expect(result.stored).toEqual([]);
     expect(result.message.message).toContain('holds segments [1: renamed] instead of [1: solid pulmonary nodule]');
+  });
+});
+
+describe('failures of the archive', () => {
+  beforeEach(() => {
+    draw([1]);
+    characterize(1, SOLID);
+  });
+
+  it('are reported when the segmentation is refused, and the report is not sent', async () => {
+    const result = await complete('refused', [1], ({ Modality }) => Modality === 'SEG');
+
+    expect(result.stored).toEqual([]);
+    expect(result.message).toMatchObject({ type: 'error', title: 'Segmentation not stored' });
+  });
+
+  it('are reported when only the report is refused', async () => {
+    const result = await complete('refused', [1], ({ Modality }) => Modality === 'SR');
+
+    expect(result.stored.map(({ Modality }) => Modality)).toEqual(['SEG']);
+    expect(result.message).toMatchObject({ type: 'error', title: 'Report not stored' });
   });
 });

@@ -6,7 +6,7 @@ import { retrieveUserName, toDICOMPN } from './dicom/utils';
 
 const { downloadDICOMData } = helpers;
 
-export function onSegmentationComplete(
+export async function onSegmentationComplete(
   segmentationId: string,
   segmentationCharacteristics: SegmentationCharacteristics | undefined,
   activeDatasource,
@@ -64,8 +64,30 @@ export function onSegmentationComplete(
     downloadDICOMData(segDataset, `seg_${timestamp}.dcm`);
     downloadDICOMData(srDataset, `sr_${timestamp}.dcm`);
   } else {
-    activeDatasource.store.dicom(segDataset);
-    activeDatasource.store.dicom(srDataset);
+    uiNotificationService.show({
+      title: 'Segmentation being stored',
+      message: 'Wait for the confirmation before leaving the page.',
+      type: 'info',
+    });
+
+    // The report is only sent once its segmentation is stored, so that it never refers to a
+    // missing object.
+    let isSegStored = false;
+    try {
+      await activeDatasource.store.dicom(segDataset);
+      isSegStored = true;
+      await activeDatasource.store.dicom(srDataset);
+    } catch (error) {
+      console.error('Segmentation storage failed:', error);
+      uiNotificationService.show({
+        title: isSegStored ? 'Report not stored' : 'Segmentation not stored',
+        message: isSegStored
+          ? 'The segmentation was stored, but the archive did not confirm its report. Complete the segmentation again to store both.'
+          : 'The archive did not confirm the storage. Complete the segmentation again.',
+        type: 'error',
+      });
+      return;
+    }
   }
 
   uiNotificationService.show({
