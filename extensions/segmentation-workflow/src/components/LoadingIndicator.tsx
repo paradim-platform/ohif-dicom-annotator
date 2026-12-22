@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { eventTarget, Enums } from '@cornerstonejs/core';
+import { cache, eventTarget, Enums } from '@cornerstonejs/core';
 import { useSystem } from '@ohif/core/src';
 
 import { ProgressLoadingBar, Icons } from '@ohif/ui-next';
@@ -59,15 +59,24 @@ function LoadingIndicator() {
   const [totalFrames, setTotalFrames] = useState(0);
 
   const imageIdsRef = useRef<Set<string>>(new Set());
-  const countedRef = useRef<Set<string>>(new Set());
+  // Kept when the layout changes: an image is loaded, and announced, only once.
+  const loadedRef = useRef<Set<string>>(new Set());
+
+  const countLoaded = () =>
+    [...imageIdsRef.current].filter(imageId => loadedRef.current.has(imageId)).length;
 
   const initialize = useCallback(() => {
     const imageIds = getActiveViewportImageIds(servicesManager);
     imageIdsRef.current = imageIds;
-    countedRef.current = new Set();
+
+    imageIds.forEach(imageId => {
+      if (cache.isLoaded(imageId)) {
+        loadedRef.current.add(imageId);
+      }
+    });
 
     setTotalFrames(imageIds.size);
-    setLoadedCount(0);
+    setLoadedCount(countLoaded());
     setRect(getActiveViewportRect(servicesManager));
   }, [servicesManager]);
 
@@ -88,15 +97,9 @@ function LoadingIndicator() {
   }, [servicesManager, initialize]);
 
   useEffect(() => {
-    const handleImageLoaded = (evt: { detail: { imageId: string } }) => {
-      const { imageId } = evt.detail;
-
-      if (!imageIdsRef.current.has(imageId) || countedRef.current.has(imageId)) {
-        return;
-      }
-
-      countedRef.current.add(imageId);
-      setLoadedCount(countedRef.current.size);
+    const handleImageLoaded = (evt: { detail: { image: { imageId: string } } }) => {
+      loadedRef.current.add(evt.detail.image.imageId);
+      setLoadedCount(countLoaded());
     };
 
     eventTarget.addEventListener(Enums.Events.IMAGE_LOADED, handleImageLoaded);
