@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { SelectedCharacteristicOption } from '../CharacteristicsDialog';
 
 export interface SegmentCharacteristics {
+  // The segmentIndex of the segment in OHIF. It is not the SegmentNumber of the DICOM SEG.
   segmentId: string;
   characteristics: SelectedCharacteristicOption[];
 }

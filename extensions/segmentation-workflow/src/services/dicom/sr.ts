@@ -1,5 +1,5 @@
 import dcmjs from 'dcmjs';
-import { SegmentationCharacteristics } from '../../components/SegmentationTable/characteristicStore';
+import { ExportedSegment } from './segmentReferences';
 
 const { CodedConcept } = dcmjs.sr.coding;
 const {
@@ -12,12 +12,10 @@ const {
 const { StructuredReport } = dcmjs.derivations;
 
 export function createDicomSRForSegmentation(
-  segmentation,
-  segmentationCharacteristics: SegmentationCharacteristics | undefined,
+  segDataset,
+  exportedSegments: ExportedSegment[],
   authorName: string
 ) {
-  const { dataset: segDataset } = segmentation;
-
   // Generate base SR
   const referencedDatasets = [segDataset];
   const sr = new StructuredReport(referencedDatasets);
@@ -54,7 +52,7 @@ export function createDicomSRForSegmentation(
     sr.dataset.SpecificCharacterSet = 'ISO_IR 192';
   }
 
-  const rootContainer = makeContentSequence(segmentationCharacteristics, segDataset);
+  const rootContainer = makeContentSequence(exportedSegments, segDataset);
   sr.dataset.ConceptNameCodeSequence = rootContainer.ConceptNameCodeSequence;
   sr.dataset.RelationshipType = rootContainer.RelationshipType;
   sr.dataset.ContentSequence = rootContainer.ContentSequence;
@@ -62,10 +60,7 @@ export function createDicomSRForSegmentation(
   return sr;
 }
 
-function makeContentSequence(
-  segmentationCharacteristics: SegmentationCharacteristics | undefined,
-  segDataset
-) {
+function makeContentSequence(exportedSegments: ExportedSegment[], segDataset) {
   // TID 1500 - Measurement Report
   const rootContainer = new ContainerContentItem({
     name: new CodedConcept({
@@ -77,13 +72,7 @@ function makeContentSequence(
     isContentContinuous: true,
   });
 
-  // If there are no characteristics, return an empty content sequence.
-  if (segmentationCharacteristics === undefined) {
-    rootContainer.ContentSequence = [];
-    return rootContainer;
-  }
-
-  const measurementGroups = segmentationCharacteristics.segments.map(segment => {
+  const measurementGroups = exportedSegments.map(segment => {
     // TID 1400 - Measurement Group for each segment
     const measurementGroup = new ContainerContentItem({
       name: new CodedConcept({
@@ -110,10 +99,7 @@ function makeContentSequence(
     // Manually add the ReferencedSegmentNumber.
     // The dcmjs ImageContentItem constructor does not seem to be adding the
     // ReferencedSegmentNumber tag, so we add it here.
-    referencedSegmentItem.ReferencedSOPSequence[0].ReferencedSegmentNumber = parseInt(
-      segment.segmentId,
-      10
-    );
+    referencedSegmentItem.ReferencedSOPSequence[0].ReferencedSegmentNumber = segment.segmentNumber;
     contentSequence.push(referencedSegmentItem);
 
     // Find the label characteristic.

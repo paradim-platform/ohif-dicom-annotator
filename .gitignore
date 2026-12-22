@@ -13,4 +13,7 @@
 !images/
 !images/**
 
+!examples/
+!examples/**
+
 node_modules/
