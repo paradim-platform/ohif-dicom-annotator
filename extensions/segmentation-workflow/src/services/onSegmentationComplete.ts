@@ -3,8 +3,16 @@ import { createDicomSEG, ExportNotAllowedError } from './dicom/seg';
 import { createDicomSRForSegmentation } from './dicom/sr';
 import { SegmentationCharacteristics } from '../components/SegmentationTable/characteristicStore';
 import { retrieveUserName, toDICOMPN } from './dicom/utils';
+import { version } from '../id';
 
 const { downloadDICOMData } = helpers;
+
+// Identifies the software, and its version, which wrote the objects.
+const EQUIPMENT = {
+  Manufacturer: 'PARADIM',
+  ManufacturerModelName: 'ohif-dicom-annotator',
+  SoftwareVersions: version,
+};
 
 export async function onSegmentationComplete(
   segmentationId: string,
@@ -32,6 +40,9 @@ export async function onSegmentationComplete(
     segDataset.SeriesDescription = 'Segmentation';
 
     srDataset = createDicomSRForSegmentation(segDataset, exportedSegments, authorName).dataset;
+
+    Object.assign(segDataset, EQUIPMENT);
+    Object.assign(srDataset, EQUIPMENT);
   } catch (error) {
     console.error('Segmentation export cancelled:', error);
     uiNotificationService.show({

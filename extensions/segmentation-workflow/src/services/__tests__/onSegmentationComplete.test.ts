@@ -402,3 +402,18 @@ describe('failures of the archive', () => {
     expect(result.message).toMatchObject({ type: 'error', title: 'Report not stored' });
   });
 });
+
+it('writes the name and version of the software in both objects', async () => {
+  draw([1]);
+  characterize(1, SOLID);
+
+  const { seg, sr } = await complete('software', [1]);
+
+  for (const dataset of [seg, sr]) {
+    expect(dataset).toMatchObject({
+      Manufacturer: 'PARADIM',
+      ManufacturerModelName: 'ohif-dicom-annotator',
+      SoftwareVersions: require('../../../package.json').version,
+    });
+  }
+});
