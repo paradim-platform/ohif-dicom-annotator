@@ -10,7 +10,7 @@ import { metaData } from '@cornerstonejs/core';
  * slices are therefore sorted here, as dcmjs does, before the SEG is generated.
  */
 
-type LabelmapImage = { referencedImageId: string };
+type LabelmapImage = { referencedImageId?: string };
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: number[], b: number[]) => [
