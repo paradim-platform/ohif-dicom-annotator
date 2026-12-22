@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      EXPORT_DIR: ${{ github.workspace }}/exports
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Test the export with each supported OHIF version
+        working-directory: tests
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Validate the exported DICOM objects
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dicom3tools
+          pip install -q -r tests/requirements.txt
+          python tests/validate_exports.py "$EXPORT_DIR"

@@ -46,10 +46,13 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 ## The DICOM output
 
 - The **SEG** contains the labelmap, with each segment's label and display color taken from the
-  panel.
-- The **SR** is a structured report (one measurement group per segment) that records the finding
-  and every answered question, plus the free-text comment if one was entered. It references the
-  matching segment in the SEG.
+  panel, and its category and type (e.g. *Nodule*) from the configuration.
+- The **SR** is an Enhanced SR following TID 1500 (*Measurement Report*), with one TID 1411 group per
+  segment. Each group references its segment in the SEG and records the finding and every answered
+  question, plus the free-text comment if one was entered. It contains no measurement.
+- A segment has the same tracking identifier and tracking UID in both objects.
+- Nothing is exported while a drawn segment is not characterized, or a characterized segment is not
+  drawn.
 - If your OHIF deployment has an OIDC/SSO login configured, the logged-in user's name is recorded
   as the report's author; otherwise the report is stored anonymously (still valid DICOM).
 
@@ -58,8 +61,8 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 ## Configuration
 
 Everything the reader is asked lives in your OHIF app config (e.g. `public/config/default.js` or
-your deployed `app-config.js`). A working example is provided in
-[`app-config.js`](app-config.js).
+your deployed `app-config.js`). The questionnaire used on PARADIM for lung cancer screening is
+provided in [`examples/lung-cancer-screening.js`](examples/lung-cancer-screening.js).
 
 ```js
 window.config = {
@@ -76,46 +79,55 @@ An ordered array of questions. Each entry:
 | Field | Required | Description |
 | --- | --- | --- |
 | `ConceptNameCodeSequence` | yes | The question, as a coded concept: `{ value, schemeDesignator, meaning }`. `meaning` is what the reader sees. |
-| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning, rbgValues? }`. |
+| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning }`, plus the optional fields below on the `isSegmentationLabel` question. |
 | `isSegmentationLabel` | one question only | Marks the question whose answer becomes the segment's label and color. |
 | `dependsOn` | no | Array of `[questionKey, answerKey]` pairs. The question is shown when **any** pair matches the current selection. |
 
 Keys used by `dependsOn` are `"<schemeDesignator>-<value>"` — of the *question* for the first
 element, of the *answer* for the second.
 
-`rbgValues` is `[r, g, b]` in 0–255 and is only meaningful on the `isSegmentationLabel` question.
+The choices of the `isSegmentationLabel` question also accept:
+
+- `rgbValues`: the color of the segment, `[r, g, b]` in 0–255 (the former spelling `rbgValues` still works).
+- `segmentedPropertyCategory` and `segmentedPropertyType`: the coded concepts written to the DICOM
+  SEG, e.g. *Morphologically Abnormal Structure* and *Nodule*. By default, the category is *Tissue*
+  and the type is the answer itself.
+
+Coding schemes must use their DICOM designators (`DCM`, `SCT`, `RADLEX`, ...), and the designator of
+a local scheme must begin with `99`. DICOM limits designators and code values to 16 characters, and
+meanings to 64.
 
 ```js
 characteristicOptionsList: [
   {
     isSegmentationLabel: true,
-    ConceptNameCodeSequence: { value: '121071', schemeDesignator: 'SCT', meaning: 'Finding' },
+    ConceptNameCodeSequence: { value: '121071', schemeDesignator: 'DCM', meaning: 'Finding' },
     choices: [
-      { value: 'RID50151', schemeDesignator: 'RadLex', meaning: 'solid pulmonary nodule',     rbgValues: [120, 240, 130] },
-      { value: 'RID50153', schemeDesignator: 'RadLex', meaning: 'non-solid pulmonary nodule', rbgValues: [120, 230, 230] },
-      { value: '107', schemeDesignator: 'ParadimLungScreening2025', meaning: 'atypical cyst', rbgValues: [230, 75, 50] },
+      { value: 'RID50151', schemeDesignator: 'RADLEX', meaning: 'solid pulmonary nodule',     rgbValues: [120, 240, 130] },
+      { value: 'RID50153', schemeDesignator: 'RADLEX', meaning: 'non-solid pulmonary nodule', rgbValues: [120, 230, 230] },
+      { value: '107', schemeDesignator: '99PARADIM', meaning: 'atypical cyst', rgbValues: [230, 75, 50] },
     ],
   },
   {
     // Only asked when the Finding is a solid or non-solid pulmonary nodule.
     dependsOn: [
-      ['SCT-121071', 'RadLex-RID50151'],
-      ['SCT-121071', 'RadLex-RID50153'],
+      ['DCM-121071', 'RADLEX-RID50151'],
+      ['DCM-121071', 'RADLEX-RID50153'],
     ],
     ConceptNameCodeSequence: {
-      value: 'RID50152', schemeDesignator: 'RadLex', meaning: 'part-solid pulmonary nodule',
+      value: 'RID50152', schemeDesignator: 'RADLEX', meaning: 'part-solid pulmonary nodule',
     },
     choices: [
-      { value: 'RID28475', schemeDesignator: 'RadLex', meaning: 'no' },
-      { value: 'RID28474', schemeDesignator: 'RadLex', meaning: 'yes' },
-      { value: '99', schemeDesignator: 'ParadimLungScreening2025', meaning: 'N/A' },
+      { value: 'RID28475', schemeDesignator: 'RADLEX', meaning: 'no' },
+      { value: 'RID28474', schemeDesignator: 'RADLEX', meaning: 'yes' },
+      { value: '100', schemeDesignator: '99PARADIM', meaning: 'N/A' },
     ],
   },
 ]
 ```
 
 A configuration is invalid (and will throw when the dialog opens) if any question has no choices,
-or if no question is marked `isSegmentationLabel: true`.
+if no question is marked `isSegmentationLabel: true`, or if a concept exceeds the DICOM limits.
 
 Because the first choice of a visible question is auto-selected, **put your "not answered" / "N/A"
 option first** if you want to be able to tell a deliberate answer from a default one — that is what
@@ -164,6 +176,30 @@ Finally, make sure the config you serve defines `characteristicOptionsList` (and
 
 ---
 
+## Tests
+
+The tests export segmentations with the SEG adapters of OHIF 3.11 and 3.13, the viewer itself being
+simulated:
+
+```bash
+cd tests
+npm ci --ignore-scripts
+npm test
+```
+
+The exported objects are written to `EXPORT_DIR` when it is set, and can then be validated with
+[dciodvfy](https://www.dclunie.com/dicom3tools/dciodvfy.html) and
+[highdicom](https://highdicom.readthedocs.io):
+
+```bash
+pip install -r requirements.txt
+python validate_exports.py "$EXPORT_DIR"
+```
+
+Both steps run on every pull request.
+
+---
+
 ## Known limitations
 
 - The mode and extension must stay siblings in the same checkout; they are not independently
@@ -172,12 +208,9 @@ Finally, make sure the config you serve defines `characteristicOptionsList` (and
   reload its SR answers into the panel — completing again produces new SEG/SR instances rather than
   updating the previous ones.
 - The mode only applies to studies containing a CT and MR series.
-- The example coding scheme `ParadimLungScreening2025` is a local, non-registered designator used
+- The example coding scheme `99PARADIM` is a local, non-registered designator used
   for concepts with no SCT/RadLex equivalent. Replace it with your own registered scheme if the
   data leaves your institution.
-- Nothing enforces that every segment has been characterized before *Complete Segmentation*; a
-  segment left at label `TODO` will be written to the SEG with no matching measurement group in the
-  SR.
 
 ---
 ## How to cite
