@@ -46,10 +46,11 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 ## The DICOM output
 
 - The **SEG** contains the labelmap, with each segment's label and display color taken from the
-  panel.
-- The **SR** is a structured report (one measurement group per segment) that records the finding
-  and every answered question, plus the free-text comment if one was entered. It references the
-  matching segment in the SEG.
+  panel, and its category and type (e.g. *Nodule*) from the configuration.
+- The **SR** is an Enhanced SR following TID 1500 (*Measurement Report*), with one TID 1411 group per
+  segment. Each group references its segment in the SEG and records the finding and every answered
+  question, plus the free-text comment if one was entered. It contains no measurement.
+- A segment has the same tracking identifier and tracking UID in both objects.
 - Nothing is exported while a drawn segment is not characterized, or a characterized segment is not
   drawn.
 - If your OHIF deployment has an OIDC/SSO login configured, the logged-in user's name is recorded
@@ -78,15 +79,19 @@ An ordered array of questions. Each entry:
 | Field | Required | Description |
 | --- | --- | --- |
 | `ConceptNameCodeSequence` | yes | The question, as a coded concept: `{ value, schemeDesignator, meaning }`. `meaning` is what the reader sees. |
-| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning, rgbValues? }`. |
+| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning }`, plus the optional fields below on the `isSegmentationLabel` question. |
 | `isSegmentationLabel` | one question only | Marks the question whose answer becomes the segment's label and color. |
 | `dependsOn` | no | Array of `[questionKey, answerKey]` pairs. The question is shown when **any** pair matches the current selection. |
 
 Keys used by `dependsOn` are `"<schemeDesignator>-<value>"` — of the *question* for the first
 element, of the *answer* for the second.
 
-`rgbValues` is `[r, g, b]` in 0–255 and is only meaningful on the `isSegmentationLabel` question
-(the former spelling `rbgValues` still works).
+The choices of the `isSegmentationLabel` question also accept:
+
+- `rgbValues`: the color of the segment, `[r, g, b]` in 0–255 (the former spelling `rbgValues` still works).
+- `segmentedPropertyCategory` and `segmentedPropertyType`: the coded concepts written to the DICOM
+  SEG, e.g. *Morphologically Abnormal Structure* and *Nodule*. By default, the category is *Tissue*
+  and the type is the answer itself.
 
 Coding schemes must use their DICOM designators (`DCM`, `SCT`, `RADLEX`, ...), and the designator of
 a local scheme must begin with `99`. DICOM limits designators and code values to 16 characters, and

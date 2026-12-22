@@ -8,26 +8,45 @@ const {
   RelationshipTypes,
   TextContentItem,
   ImageContentItem,
+  PNameContentItem,
+  UIDRefContentItem,
 } = dcmjs.sr.valueTypes;
 const { StructuredReport } = dcmjs.derivations;
 
+const dcm = (value: string, meaning: string) =>
+  new CodedConcept({ value, schemeDesignator: 'DCM', meaning });
+
+const toConcept = ({ value, schemeDesignator, meaning }) =>
+  new CodedConcept({ value, schemeDesignator, meaning });
+
+/**
+ * Generates the report of a DICOM SEG: an Enhanced SR following TID 1500 (Measurement Report),
+ * with one TID 1411 group (Volumetric ROI Measurements and Qualitative Evaluations) per segment.
+ * The groups only carry qualitative evaluations; measurements are optional in TID 1411.
+ */
 export function createDicomSRForSegmentation(
   segDataset,
   exportedSegments: ExportedSegment[],
   authorName: string
 ) {
-  // Generate base SR
-  const referencedDatasets = [segDataset];
-  const sr = new StructuredReport(referencedDatasets);
+  const sr = new StructuredReport([segDataset]);
 
   sr.dataset.SeriesDescription = 'Characteristics';
+  sr.dataset.InstanceNumber = '1';
+  sr.dataset.CompletionFlag = 'COMPLETE';
+  sr.dataset.VerificationFlag = 'UNVERIFIED';
+  sr.dataset.ReferencedPerformedProcedureStepSequence = [];
+  sr.dataset.PerformedProcedureCodeSequence = [];
+  // Set by dcmjs on every derived object, but not an attribute of structured reports.
+  delete sr.dataset.ImageComments;
 
   sr.dataset.AuthorObserverSequence = [
     {
       InstitutionName: window.config?.['institutionName'] || '',
       InstitutionCodeSequence: [],
-      ObserverType: 'PERSON',
+      ObserverType: 'PSN',
       PersonName: authorName,
+      PersonIdentificationCodeSequence: [],
     },
   ];
 
@@ -52,115 +71,109 @@ export function createDicomSRForSegmentation(
     sr.dataset.SpecificCharacterSet = 'ISO_IR 192';
   }
 
-  const rootContainer = makeContentSequence(exportedSegments, segDataset);
-  sr.dataset.ConceptNameCodeSequence = rootContainer.ConceptNameCodeSequence;
-  sr.dataset.RelationshipType = rootContainer.RelationshipType;
-  sr.dataset.ContentSequence = rootContainer.ContentSequence;
+  Object.assign(sr.dataset, makeRootContainer(segDataset, exportedSegments, authorName));
 
   return sr;
 }
 
-function makeContentSequence(exportedSegments: ExportedSegment[], segDataset) {
-  // TID 1500 - Measurement Report
-  const rootContainer = new ContainerContentItem({
-    name: new CodedConcept({
-      value: '126000',
-      schemeDesignator: 'DCM',
-      meaning: 'Imaging Measurement Report',
-    }),
+// TID 1500 - Measurement Report
+function makeRootContainer(segDataset, exportedSegments: ExportedSegment[], authorName: string) {
+  const root = new ContainerContentItem({
+    name: dcm('126000', 'Imaging Measurement Report'),
+    templateID: '1500',
+  });
+
+  const imagingMeasurements = new ContainerContentItem({
+    name: dcm('126010', 'Imaging Measurements'),
     relationshipType: RelationshipTypes.CONTAINS,
-    isContentContinuous: true,
   });
+  const sourceSeriesUID = getSourceSeriesUID(segDataset);
+  imagingMeasurements.ContentSequence = exportedSegments.map(segment =>
+    makeMeasurementGroup(segDataset, sourceSeriesUID, segment)
+  );
 
-  const measurementGroups = exportedSegments.map(segment => {
-    // TID 1400 - Measurement Group for each segment
-    const measurementGroup = new ContainerContentItem({
-      name: new CodedConcept({
-        value: '125007',
-        schemeDesignator: 'DCM',
-        meaning: 'Measurement Group',
-      }),
-      relationshipType: RelationshipTypes.CONTAINS,
-    });
+  root.ContentSequence = [
+    // TID 1001 - Observation Context
+    new CodeContentItem({
+      name: dcm('121005', 'Observer Type'),
+      value: dcm('121006', 'Person'),
+      relationshipType: RelationshipTypes.HAS_OBS_CONTEXT,
+    }),
+    new PNameContentItem({
+      name: dcm('121008', 'Person Observer Name'),
+      value: authorName,
+      relationshipType: RelationshipTypes.HAS_OBS_CONTEXT,
+    }),
+    imagingMeasurements,
+  ];
 
-    const contentSequence = [];
-
-    const referencedSegmentItem = new ImageContentItem({
-      name: new CodedConcept({
-        value: '121191',
-        schemeDesignator: 'DCM',
-        meaning: 'Referenced Segment',
-      }),
-      relationshipType: RelationshipTypes.CONTAINS,
-      referencedSOPClassUID: segDataset.SOPClassUID,
-      referencedSOPInstanceUID: segDataset.SOPInstanceUID,
-    });
-
-    // Manually add the ReferencedSegmentNumber.
-    // The dcmjs ImageContentItem constructor does not seem to be adding the
-    // ReferencedSegmentNumber tag, so we add it here.
-    referencedSegmentItem.ReferencedSOPSequence[0].ReferencedSegmentNumber = segment.segmentNumber;
-    contentSequence.push(referencedSegmentItem);
-
-    // Find the label characteristic.
-    const labelCharacteristic = segment.characteristics.find(c => c.isSegmentationLabel);
-
-    if (labelCharacteristic) {
-      // TID 1402 Finding
-      const finding = new CodeContentItem({
-        name: new CodedConcept({
-          value: '121071',
-          schemeDesignator: 'SCT',
-          meaning: 'Finding',
-        }),
-        value: new CodedConcept({
-          value: labelCharacteristic.characteristic.value,
-          schemeDesignator: labelCharacteristic.characteristic.schemeDesignator,
-          meaning: labelCharacteristic.characteristic.meaning,
-        }),
-        relationshipType: RelationshipTypes.HAS_PROPERTIES,
-      });
-      contentSequence.push(finding);
-    }
-
-    // The rest are measurements
-    const measurementCharacteristics = segment.characteristics.filter(c => !c.isSegmentationLabel);
-
-    const measurements = measurementCharacteristics.map(selectedCharacteristic => {
-      // TID 300 - Qualitative Evaluation
-      const question = new CodedConcept(selectedCharacteristic.ConceptNameCodeSequence);
-      const characteristic = selectedCharacteristic.characteristic;
-
-      // If the characteristic has a value and a scheme designator, it is a coded concept.
-      // Otherwise, it is a text answer.
-      if (characteristic.value && characteristic.schemeDesignator) {
-        const answer = new CodedConcept({
-          value: characteristic.value,
-          schemeDesignator: characteristic.schemeDesignator,
-          meaning: characteristic.meaning,
-        });
-
-        return new CodeContentItem({
-          name: question,
-          value: answer,
-          relationshipType: RelationshipTypes.CONTAINS,
-        });
-      }
-
-      return new TextContentItem({
-        name: question,
-        value: characteristic,
-        relationshipType: RelationshipTypes.CONTAINS,
-      });
-    });
-
-    measurementGroup.ContentSequence = [...contentSequence, ...measurements];
-    return measurementGroup;
-  });
-
-  rootContainer.ContentSequence = measurementGroups;
-
-  return rootContainer;
+  return root;
 }
 
+// TID 1411 - Volumetric ROI Measurements and Qualitative Evaluations
+function makeMeasurementGroup(segDataset, sourceSeriesUID: string, segment: ExportedSegment) {
+  const group = new ContainerContentItem({
+    name: dcm('125007', 'Measurement Group'),
+    relationshipType: RelationshipTypes.CONTAINS,
+    templateID: '1411',
+  });
 
+  const referencedSegment = new ImageContentItem({
+    name: dcm('121191', 'Referenced Segment'),
+    relationshipType: RelationshipTypes.CONTAINS,
+    referencedSOPClassUID: segDataset.SOPClassUID,
+    referencedSOPInstanceUID: segDataset.SOPInstanceUID,
+  });
+  // The dcmjs ImageContentItem constructor does not write the ReferencedSegmentNumber.
+  referencedSegment.ReferencedSOPSequence[0].ReferencedSegmentNumber = segment.segmentNumber;
+
+  group.ContentSequence = [
+    // The tracking identifiers are those of the segment in the DICOM SEG.
+    new TextContentItem({
+      name: dcm('112039', 'Tracking Identifier'),
+      value: segment.trackingID,
+      relationshipType: RelationshipTypes.HAS_OBS_CONTEXT,
+    }),
+    new UIDRefContentItem({
+      name: dcm('112040', 'Tracking Unique Identifier'),
+      value: segment.trackingUID,
+      relationshipType: RelationshipTypes.HAS_OBS_CONTEXT,
+    }),
+    ...segment.characteristics.filter(c => c.isSegmentationLabel).map(makeFinding),
+    referencedSegment,
+    new UIDRefContentItem({
+      name: dcm('121232', 'Source series for segmentation'),
+      value: sourceSeriesUID,
+      relationshipType: RelationshipTypes.CONTAINS,
+    }),
+    ...segment.characteristics.filter(c => !c.isSegmentationLabel).map(makeEvaluation),
+  ];
+
+  return group;
+}
+
+const makeFinding = ({ characteristic }) =>
+  new CodeContentItem({
+    name: dcm('121071', 'Finding'),
+    value: toConcept(characteristic),
+    relationshipType: RelationshipTypes.CONTAINS,
+  });
+
+// A qualitative evaluation: a coded answer, or a text for the comment.
+function makeEvaluation({ ConceptNameCodeSequence, characteristic }) {
+  const name = toConcept(ConceptNameCodeSequence);
+  const relationshipType = RelationshipTypes.CONTAINS;
+
+  return typeof characteristic === 'string'
+    ? new TextContentItem({ name, value: characteristic, relationshipType })
+    : new CodeContentItem({ name, value: toConcept(characteristic), relationshipType });
+}
+
+function getSourceSeriesUID(segDataset): string {
+  const [series] = [segDataset.ReferencedSeriesSequence].flat();
+
+  if (!series?.SeriesInstanceUID) {
+    throw new Error('The DICOM SEG does not reference its source series.');
+  }
+  return series.SeriesInstanceUID;
+}

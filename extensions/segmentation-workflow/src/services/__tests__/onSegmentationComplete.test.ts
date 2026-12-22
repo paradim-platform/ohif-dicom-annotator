@@ -207,7 +207,7 @@ const child = (item, meaning) => list(item.ContentSequence).find(i => name(i) ==
 // What the archive says about each segment: its area in the SEG and the answers in the SR
 function findings({ seg, sr, message }) {
   expect(message).toEqual(expect.objectContaining({ type: 'success' }));
-  const groups = list(sr.ContentSequence);
+  const groups = list(child(sr, 'Imaging Measurements').ContentSequence);
   const bits = new Uint8Array(list(seg.PixelData)[0]);
   const area = frame => {
     let sum = 0;
@@ -230,6 +230,8 @@ function findings({ seg, sr, message }) {
     const site = list(child(group, 'Finding Site').ConceptCodeSequence)[0].CodeValue;
 
     expect(reference.ReferencedSOPInstanceUID).toBe(seg.SOPInstanceUID);
+    expect(child(group, 'Tracking Unique Identifier').UID).toBe(segment.TrackingUID);
+    expect(child(group, 'Tracking Identifier').TextValue).toBe(segment.TrackingID);
 
     return {
       segmentNumber: Number(segment.SegmentNumber),
@@ -292,7 +294,7 @@ describe('references from the report to the segments', () => {
     expect(findings(complete('empty', [1, 2]))).toEqual([expected(1, 2, SOLID)]);
   });
 
-  it('gives the same references when exported twice', () => {
+  it('gives the same references and tracking UIDs when exported twice', () => {
     draw([1, 3]);
     characterize(3, CYST);
     characterize(1, SOLID);
@@ -300,9 +302,11 @@ describe('references from the report to the segments', () => {
     const first = complete('first', [1, 3]);
     characterize(3, CYST, 'Edited after the first export');
     const second = complete('second', [1, 3]);
+    const trackingUIDs = ({ seg }) => list(seg.SegmentSequence).map(s => s.TrackingUID);
 
     expect(findings(first)).toEqual([expected(1, 1, SOLID), expected(2, 3, CYST)]);
     expect(findings(second)).toEqual(findings(first));
+    expect(trackingUIDs(second)).toEqual(trackingUIDs(first));
     expect(second.seg.SOPInstanceUID).not.toBe(first.seg.SOPInstanceUID);
   });
 });

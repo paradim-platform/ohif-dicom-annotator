@@ -8,6 +8,14 @@
  * the concepts without a published equivalent. DICOM requires the designator of a local scheme to
  * begin with "99".
  */
+const ABNORMAL_STRUCTURE = {
+  value: '49755003',
+  schemeDesignator: 'SCT',
+  meaning: 'Morphologically Abnormal Structure',
+};
+const NODULE = { value: '27925004', schemeDesignator: 'SCT', meaning: 'Nodule' };
+const CYST = { value: '367643001', schemeDesignator: 'SCT', meaning: 'Cyst' };
+
 window.config = {
   ...window.config,
   institutionName: 'CRIUCPQ',
@@ -21,18 +29,24 @@ window.config = {
           schemeDesignator: 'RADLEX',
           meaning: 'solid pulmonary nodule',
           rgbValues: [120, 240, 130],
+          segmentedPropertyCategory: ABNORMAL_STRUCTURE,
+          segmentedPropertyType: NODULE,
         },
         {
           value: 'RID50153',
           schemeDesignator: 'RADLEX',
           meaning: 'non-solid pulmonary nodule',
           rgbValues: [120, 230, 230],
+          segmentedPropertyCategory: ABNORMAL_STRUCTURE,
+          segmentedPropertyType: NODULE,
         },
         {
           value: '107',
           schemeDesignator: '99PARADIM',
           meaning: 'atypical cyst',
           rgbValues: [230, 75, 50],
+          segmentedPropertyCategory: ABNORMAL_STRUCTURE,
+          segmentedPropertyType: CYST,
         },
       ],
     },

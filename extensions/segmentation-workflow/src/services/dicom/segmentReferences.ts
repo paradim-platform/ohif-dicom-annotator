@@ -14,6 +14,8 @@ import { SegmentCharacteristics } from '../../components/SegmentationTable/chara
 export interface ExportedSegment {
   segmentIndex: number;
   segmentNumber: number;
+  trackingID: string;
+  trackingUID: string;
   characteristics: SegmentCharacteristics['characteristics'];
 }
 
@@ -70,11 +72,19 @@ export function numberSegments(
   return [...segmentIndicesWithVoxels]
     .sort((a, b) => a - b)
     .map((segmentIndex, position) => {
-      const { characteristics } = characterizedSegments.find(
+      const { trackingUID, characteristics } = characterizedSegments.find(
         s => Number(s.segmentId) === segmentIndex
       );
+      const segmentNumber = position + 1;
+      const label = getFinding({ characteristics }).meaning;
 
-      return { segmentIndex, segmentNumber: position + 1, characteristics };
+      return {
+        segmentIndex,
+        segmentNumber,
+        trackingID: `${label} ${segmentNumber}`,
+        trackingUID,
+        characteristics,
+      };
     });
 }
 

@@ -98,7 +98,9 @@ export function validateCharacteristicOptionsList(characteristicOptionsList: Cha
     .flatMap(({ ConceptNameCodeSequence, choices }) => [
       ConceptNameCodeSequence,
       ...choices,
+      ...choices.flatMap(c => [c.segmentedPropertyCategory, c.segmentedPropertyType]),
     ])
+    .filter(Boolean)
     .forEach(({ value, schemeDesignator, meaning }) => {
       // Maximum lengths of the SH and LO value representations
       if (value.length > 16 || schemeDesignator.length > 16 || meaning.length > 64) {

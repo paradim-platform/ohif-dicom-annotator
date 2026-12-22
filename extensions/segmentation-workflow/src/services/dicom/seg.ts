@@ -9,10 +9,19 @@ import {
   ViewerSegment,
   assertSegmentsMatch,
   findExportProblems,
+  getFinding,
   numberSegments,
 } from './segmentReferences';
 
 const { generateSegmentation } = adaptersSEG.Cornerstone3D.Segmentation;
+
+const TISSUE = { value: '85756007', schemeDesignator: 'SCT', meaning: 'Tissue' };
+
+const toCodeSequence = ({ value, schemeDesignator, meaning }) => ({
+  CodeValue: value,
+  CodingSchemeDesignator: schemeDesignator,
+  CodeMeaning: meaning,
+});
 
 export class ExportNotAllowedError extends Error {}
 
@@ -79,9 +88,11 @@ export function createDicomSEG(
   const exportedSegments = numberSegments(labelmap3D.segmentsOnLabelmap, characterizedSegments);
   renumberLabelmap(labelmap3D, exportedSegments);
 
-  exportedSegments.forEach(({ segmentIndex, segmentNumber }) => {
+  exportedSegments.forEach(exportedSegment => {
+    const { segmentIndex, segmentNumber } = exportedSegment;
     const segment = segmentationInOHIF.segments[segmentIndex];
     const { label } = segment;
+    const finding = getFinding(exportedSegment);
 
     const firstRepresentation = representations[0];
     const color = segmentationService.getSegmentColor(
@@ -100,16 +111,11 @@ export function createDicomSEG(
       SegmentAlgorithmType: segment?.algorithmType || 'MANUAL',
       SegmentAlgorithmName: segment?.algorithmName || 'OHIF Brush',
       RecommendedDisplayCIELabValue,
-      SegmentedPropertyCategoryCodeSequence: {
-        CodeValue: 'T-D0050',
-        CodingSchemeDesignator: 'SRT',
-        CodeMeaning: 'Tissue',
-      },
-      SegmentedPropertyTypeCodeSequence: {
-        CodeValue: 'T-D0050',
-        CodingSchemeDesignator: 'SRT',
-        CodeMeaning: 'Tissue',
-      },
+      // Declared with the answer in the configuration. By default, the answer itself is the type.
+      SegmentedPropertyCategoryCodeSequence: toCodeSequence(
+        finding.segmentedPropertyCategory ?? TISSUE
+      ),
+      SegmentedPropertyTypeCodeSequence: toCodeSequence(finding.segmentedPropertyType ?? finding),
     };
     labelmap3D.metadata[segmentNumber] = segmentMetadata;
   });
@@ -121,10 +127,49 @@ export function createDicomSEG(
     options
   );
 
+  const { SegmentSequence } = generatedSegmentation.dataset;
   assertSegmentsMatch(generatedSegmentation.dataset, exportedSegments);
   assertFramePositionsMatch(generatedSegmentation.dataset, labelmap3D.labelmaps2D, segImages);
 
+  // dcmjs only copies the attributes it knows when it renumbers the segments, so the tracking
+  // identifiers have to be added afterwards.
+  exportedSegments.forEach(({ trackingID, trackingUID }, position) => {
+    SegmentSequence[position].TrackingID = trackingID;
+    SegmentSequence[position].TrackingUID = trackingUID;
+  });
+
+  completeSourceImageReferences(generatedSegmentation.dataset);
+
   return { segmentation: generatedSegmentation, exportedSegments };
+}
+
+// Recent versions of the adapter reference the source image of each frame without the class of the
+// image nor the codes stating the purpose of the reference, all of which are required.
+function completeSourceImageReferences(dataset) {
+  const asArray = value => (value ? [value].flat() : []);
+  const sopClassUIDs = new Map(
+    asArray(dataset.ReferencedSeriesSequence)
+      .flatMap(series => asArray(series.ReferencedInstanceSequence))
+      .map(image => [image.ReferencedSOPInstanceUID, image.ReferencedSOPClassUID])
+  );
+
+  asArray(dataset.PerFrameFunctionalGroupsSequence)
+    .flatMap(frame => asArray(frame.DerivationImageSequence))
+    .forEach(derivation => {
+      derivation.DerivationCodeSequence ??= toCodeSequence({
+        value: '113076',
+        schemeDesignator: 'DCM',
+        meaning: 'Segmentation',
+      });
+      asArray(derivation.SourceImageSequence).forEach(image => {
+        image.ReferencedSOPClassUID ??= sopClassUIDs.get(image.ReferencedSOPInstanceUID);
+        image.PurposeOfReferenceCodeSequence ??= toCodeSequence({
+          value: '121322',
+          schemeDesignator: 'DCM',
+          meaning: 'Source image for image processing operation',
+        });
+      });
+    });
 }
 
 // Replaces each segmentIndex by its SegmentNumber, in copies of the pixel data of the viewer.

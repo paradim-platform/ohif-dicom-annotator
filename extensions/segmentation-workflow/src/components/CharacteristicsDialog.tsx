@@ -16,6 +16,10 @@ export type Characteristic = {
   rgbValues?: number[];
   // Former spelling of rgbValues, still accepted.
   rbgValues?: number[];
+  // Category and type written to the DICOM SEG for the segments given this answer. Only
+  // meaningful on the question flagged isSegmentationLabel.
+  segmentedPropertyCategory?: ConceptNameCodeSequence;
+  segmentedPropertyType?: ConceptNameCodeSequence;
 };
 
 export type ConceptNameCodeSequence = {
