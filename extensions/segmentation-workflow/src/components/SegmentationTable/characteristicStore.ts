@@ -1,8 +1,12 @@
 import { create } from 'zustand';
+import dcmjs from 'dcmjs';
 import { SelectedCharacteristicOption } from '../CharacteristicsDialog';
 
 export interface SegmentCharacteristics {
+  // The segmentIndex of the segment in OHIF. It is not the SegmentNumber of the DICOM SEG.
   segmentId: string;
+  // Identifies the finding in both the DICOM SEG and SR; kept when the answers are edited.
+  trackingUID: string;
   characteristics: SelectedCharacteristicOption[];
 }
 
@@ -26,6 +30,8 @@ export interface CharacteristicStoreType {
   clear: () => void;
 }
 
+const newTrackingUID = (): string => dcmjs.data.DicomMetaDictionary.uid();
+
 export const useCharacteristicStore = create<CharacteristicStoreType>((set, get) => ({
   segmentations: [],
   setSegmentCharacteristics: (segmentationId, segmentId, characteristics) =>
@@ -40,7 +46,7 @@ export const useCharacteristicStore = create<CharacteristicStoreType>((set, get)
             ...state.segmentations,
             {
               segmentationId,
-              segments: [{ segmentId, characteristics }],
+              segments: [{ segmentId, trackingUID: newTrackingUID(), characteristics }],
             },
           ],
         };
@@ -54,6 +60,7 @@ export const useCharacteristicStore = create<CharacteristicStoreType>((set, get)
       if (segmentIndex === -1) {
         updatedSegmentations[segmentationIndex].segments.push({
           segmentId,
+          trackingUID: newTrackingUID(),
           characteristics,
         });
       } else {
