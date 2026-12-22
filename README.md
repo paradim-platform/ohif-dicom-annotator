@@ -58,8 +58,8 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 ## Configuration
 
 Everything the reader is asked lives in your OHIF app config (e.g. `public/config/default.js` or
-your deployed `app-config.js`). A working example is provided in
-[`app-config.js`](app-config.js).
+your deployed `app-config.js`). The questionnaire used on PARADIM for lung cancer screening is
+provided in [`examples/lung-cancer-screening.js`](examples/lung-cancer-screening.js).
 
 ```js
 window.config = {
@@ -76,46 +76,51 @@ An ordered array of questions. Each entry:
 | Field | Required | Description |
 | --- | --- | --- |
 | `ConceptNameCodeSequence` | yes | The question, as a coded concept: `{ value, schemeDesignator, meaning }`. `meaning` is what the reader sees. |
-| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning, rbgValues? }`. |
+| `choices` | yes (non-empty) | The allowed answers, each `{ value, schemeDesignator, meaning, rgbValues? }`. |
 | `isSegmentationLabel` | one question only | Marks the question whose answer becomes the segment's label and color. |
 | `dependsOn` | no | Array of `[questionKey, answerKey]` pairs. The question is shown when **any** pair matches the current selection. |
 
 Keys used by `dependsOn` are `"<schemeDesignator>-<value>"` — of the *question* for the first
 element, of the *answer* for the second.
 
-`rbgValues` is `[r, g, b]` in 0–255 and is only meaningful on the `isSegmentationLabel` question.
+`rgbValues` is `[r, g, b]` in 0–255 and is only meaningful on the `isSegmentationLabel` question
+(the former spelling `rbgValues` still works).
+
+Coding schemes must use their DICOM designators (`DCM`, `SCT`, `RADLEX`, ...), and the designator of
+a local scheme must begin with `99`. DICOM limits designators and code values to 16 characters, and
+meanings to 64.
 
 ```js
 characteristicOptionsList: [
   {
     isSegmentationLabel: true,
-    ConceptNameCodeSequence: { value: '121071', schemeDesignator: 'SCT', meaning: 'Finding' },
+    ConceptNameCodeSequence: { value: '121071', schemeDesignator: 'DCM', meaning: 'Finding' },
     choices: [
-      { value: 'RID50151', schemeDesignator: 'RadLex', meaning: 'solid pulmonary nodule',     rbgValues: [120, 240, 130] },
-      { value: 'RID50153', schemeDesignator: 'RadLex', meaning: 'non-solid pulmonary nodule', rbgValues: [120, 230, 230] },
-      { value: '107', schemeDesignator: 'ParadimLungScreening2025', meaning: 'atypical cyst', rbgValues: [230, 75, 50] },
+      { value: 'RID50151', schemeDesignator: 'RADLEX', meaning: 'solid pulmonary nodule',     rgbValues: [120, 240, 130] },
+      { value: 'RID50153', schemeDesignator: 'RADLEX', meaning: 'non-solid pulmonary nodule', rgbValues: [120, 230, 230] },
+      { value: '107', schemeDesignator: '99PARADIM', meaning: 'atypical cyst', rgbValues: [230, 75, 50] },
     ],
   },
   {
     // Only asked when the Finding is a solid or non-solid pulmonary nodule.
     dependsOn: [
-      ['SCT-121071', 'RadLex-RID50151'],
-      ['SCT-121071', 'RadLex-RID50153'],
+      ['DCM-121071', 'RADLEX-RID50151'],
+      ['DCM-121071', 'RADLEX-RID50153'],
     ],
     ConceptNameCodeSequence: {
-      value: 'RID50152', schemeDesignator: 'RadLex', meaning: 'part-solid pulmonary nodule',
+      value: 'RID50152', schemeDesignator: 'RADLEX', meaning: 'part-solid pulmonary nodule',
     },
     choices: [
-      { value: 'RID28475', schemeDesignator: 'RadLex', meaning: 'no' },
-      { value: 'RID28474', schemeDesignator: 'RadLex', meaning: 'yes' },
-      { value: '99', schemeDesignator: 'ParadimLungScreening2025', meaning: 'N/A' },
+      { value: 'RID28475', schemeDesignator: 'RADLEX', meaning: 'no' },
+      { value: 'RID28474', schemeDesignator: 'RADLEX', meaning: 'yes' },
+      { value: '100', schemeDesignator: '99PARADIM', meaning: 'N/A' },
     ],
   },
 ]
 ```
 
 A configuration is invalid (and will throw when the dialog opens) if any question has no choices,
-or if no question is marked `isSegmentationLabel: true`.
+if no question is marked `isSegmentationLabel: true`, or if a concept exceeds the DICOM limits.
 
 Because the first choice of a visible question is auto-selected, **put your "not answered" / "N/A"
 option first** if you want to be able to tell a deliberate answer from a default one — that is what
@@ -172,7 +177,7 @@ Finally, make sure the config you serve defines `characteristicOptionsList` (and
   reload its SR answers into the panel — completing again produces new SEG/SR instances rather than
   updating the previous ones.
 - The mode only applies to studies containing a CT and MR series.
-- The example coding scheme `ParadimLungScreening2025` is a local, non-registered designator used
+- The example coding scheme `99PARADIM` is a local, non-registered designator used
   for concepts with no SCT/RadLex equivalent. Replace it with your own registered scheme if the
   data leaves your institution.
 - Nothing enforces that every segment has been characterized before *Complete Segmentation*; a

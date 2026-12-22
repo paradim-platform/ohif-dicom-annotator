@@ -13,6 +13,8 @@ export type Characteristic = {
   value: string;
   schemeDesignator: string;
   meaning: string;
+  rgbValues?: number[];
+  // Former spelling of rgbValues, still accepted.
   rbgValues?: number[];
 };
 

@@ -63,12 +63,13 @@ export function editSegment(
         );
 
         // Apply the suggested color for a segment if they exists
-        const rbgColors = labelCharacteristic.characteristic?.rbgValues;
-        if (rbgColors) {
+        const { rgbValues, rbgValues } = labelCharacteristic.characteristic;
+        const rgbColors = rgbValues ?? rbgValues;
+        if (rgbColors) {
           const { viewportGridService } = servicesManager.services;
           const viewportId = viewportGridService.getState().activeViewportId;
 
-          const color = [rbgColors[0], rbgColors[1], rbgColors[2], 0.7 * 255.0];
+          const color = [rgbColors[0], rgbColors[1], rgbColors[2], 0.7 * 255.0];
           segmentationService.setSegmentColor(viewportId, segmentationId, segmentIndex, color);
         }
       }
@@ -84,13 +85,28 @@ export function editSegment(
     });
 }
 
-function validateCharacteristicOptionsList(characteristicOptionsList: CharacteristicOptions[]) {
+export function validateCharacteristicOptionsList(characteristicOptionsList: CharacteristicOptions[]) {
   // Validate that all options have at least one choice
   characteristicOptionsList.forEach(option => {
     if (option.choices.length === 0) {
       throw new Error(`Option "${option.ConceptNameCodeSequence.meaning}" has no choices`);
     }
   });
+
+  // Validate that every concept can be written to a DICOM code sequence
+  characteristicOptionsList
+    .flatMap(({ ConceptNameCodeSequence, choices }) => [
+      ConceptNameCodeSequence,
+      ...choices,
+    ])
+    .forEach(({ value, schemeDesignator, meaning }) => {
+      // Maximum lengths of the SH and LO value representations
+      if (value.length > 16 || schemeDesignator.length > 16 || meaning.length > 64) {
+        throw new Error(
+          `Concept "${schemeDesignator}-${value}" (${meaning}) exceeds the DICOM limits: 16 characters for the value and the scheme designator, 64 for the meaning.`
+        );
+      }
+    });
 
   // Validate that there is at least one option with isSegmentationLabel set to true
   const segmentationLabelOption = characteristicOptionsList.find(
