@@ -50,6 +50,8 @@ Developed and tested against **OHIF 3.11.1** (peer dependencies `^3.10.2`).
 - The **SR** is a structured report (one measurement group per segment) that records the finding
   and every answered question, plus the free-text comment if one was entered. It references the
   matching segment in the SEG.
+- Nothing is exported while a drawn segment is not characterized, or a characterized segment is not
+  drawn.
 - If your OHIF deployment has an OIDC/SSO login configured, the logged-in user's name is recorded
   as the report's author; otherwise the report is stored anonymously (still valid DICOM).
 
@@ -180,9 +182,6 @@ Finally, make sure the config you serve defines `characteristicOptionsList` (and
 - The example coding scheme `99PARADIM` is a local, non-registered designator used
   for concepts with no SCT/RadLex equivalent. Replace it with your own registered scheme if the
   data leaves your institution.
-- Nothing enforces that every segment has been characterized before *Complete Segmentation*; a
-  segment left at label `TODO` will be written to the SEG with no matching measurement group in the
-  SR.
 
 ---
 ## How to cite
