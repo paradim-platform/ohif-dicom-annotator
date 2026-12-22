@@ -16,4 +16,10 @@
 !examples/
 !examples/**
 
+!tests/
+!tests/**
+
+!.github/
+!.github/**
+
 node_modules/

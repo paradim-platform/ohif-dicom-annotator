@@ -2,7 +2,7 @@
  * Exports segmentations through the real Cornerstone3D adapter and dcmjs; only the viewer state
  * (image cache, metadata, OHIF services) is simulated.
  *
- * Set EXPORT_DIR to also write the generated objects to disk, e.g. to validate them with dciodvfy.
+ * Set EXPORT_DIR to also write the generated objects to disk (see tests/validate_exports.py).
  */
 import fs from 'fs';
 import path from 'path';
@@ -52,6 +52,10 @@ jest.mock('@cornerstonejs/adapters', () => {
 
 import { onSegmentationComplete } from '../onSegmentationComplete';
 import { useCharacteristicStore } from '../../components/SegmentationTable/characteristicStore';
+
+const adapterVersion = JSON.parse(
+  fs.readFileSync(path.join(path.dirname(require.resolve('@cornerstonejs/adapters')), '../../package.json'), 'utf8')
+).version;
 
 const SIZE = 32;
 const SLICES = 6;
@@ -172,8 +176,10 @@ function complete(name: string, segmentIndices: number[]) {
 
   const files = stored.map(write);
   if (process.env.EXPORT_DIR) {
+    const folder = path.join(process.env.EXPORT_DIR, adapterVersion);
+    fs.mkdirSync(folder, { recursive: true });
     files.forEach((file, i) =>
-      fs.writeFileSync(path.join(process.env.EXPORT_DIR, `${name}-${i ? 'sr' : 'seg'}.dcm`), Buffer.from(file))
+      fs.writeFileSync(path.join(folder, `${name}-${i ? 'sr' : 'seg'}.dcm`), Buffer.from(file))
     );
   }
   const [seg, sr] = files.map(read);

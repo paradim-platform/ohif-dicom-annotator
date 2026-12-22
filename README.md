@@ -176,6 +176,30 @@ Finally, make sure the config you serve defines `characteristicOptionsList` (and
 
 ---
 
+## Tests
+
+The tests export segmentations with the SEG adapters of OHIF 3.11 and 3.13, the viewer itself being
+simulated:
+
+```bash
+cd tests
+npm ci --ignore-scripts
+npm test
+```
+
+The exported objects are written to `EXPORT_DIR` when it is set, and can then be validated with
+[dciodvfy](https://www.dclunie.com/dicom3tools/dciodvfy.html) and
+[highdicom](https://highdicom.readthedocs.io):
+
+```bash
+pip install -r requirements.txt
+python validate_exports.py "$EXPORT_DIR"
+```
+
+Both steps run on every pull request.
+
+---
+
 ## Known limitations
 
 - The mode and extension must stay siblings in the same checkout; they are not independently
