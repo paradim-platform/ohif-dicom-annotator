@@ -1,53 +1,49 @@
 import { helpers } from '@cornerstonejs/adapters';
-import { createDicomSEG } from './dicom/seg';
+import { createDicomSEG, ExportNotAllowedError } from './dicom/seg';
 import { createDicomSRForSegmentation } from './dicom/sr';
-import {
-  SegmentationCharacteristics,
-  SegmentCharacteristics,
-} from '../components/SegmentationTable/characteristicStore';
+import { SegmentationCharacteristics } from '../components/SegmentationTable/characteristicStore';
 import { retrieveUserName, toDICOMPN } from './dicom/utils';
 
 const { downloadDICOMData } = helpers;
 
-export function onSegmentationComplete(
+export async function onSegmentationComplete(
   segmentationId: string,
   segmentationCharacteristics: SegmentationCharacteristics | undefined,
   activeDatasource,
   serviceManager,
   download: boolean = false
 ) {
-  // Generate SEG
-  // ------------
-  console.log('Generate SEG ....');
   const { segmentationService, uiNotificationService } = serviceManager.services;
+  const authorName = toDICOMPN(retrieveUserName()) || 'UNKNOWN^AUTHOR';
 
-  const segmentation = createDicomSEG(segmentationId, {}, segmentationService);
-  const segDataset = segmentation.dataset;
-  segDataset.SeriesDescription = 'Segmentation';
-  console.log('Generate SEG .... done.');
+  let segDataset;
+  let srDataset;
 
-  // Generate SR
-  // ------------
-  console.log('Generate SR ....');
-  // We re-assign the segmentCharacteristics index so that it becomes in order.
-  // We need to do this because when the DICOM SEG is written, the Segment index is not used,
-  // The resulting SegmentNumber (index) is simply the number order of the segment in the
-  // segment object (essentially, they do an `enumerate`).
-  // See the discussion here (https://github.com/dcmjs-org/dcmjs/issues/339)
-  if (segmentationCharacteristics !== undefined) {
-    segmentationCharacteristics.segments = segmentationCharacteristics.segments.map(
-      (segmentCharacteristics: SegmentCharacteristics, index: number) => ({
-        segmentId: String(index + 1),
-        characteristics: segmentCharacteristics.characteristics,
-      })
+  // Both objects are generated before any of them is stored: if the report can not be linked to
+  // the segments with certainty, nothing is exported.
+  try {
+    const { segmentation, exportedSegments } = createDicomSEG(
+      segmentationId,
+      {},
+      segmentationService,
+      segmentationCharacteristics?.segments ?? []
     );
-  }
+    segDataset = segmentation.dataset;
+    segDataset.SeriesDescription = 'Segmentation';
 
-  const userName = retrieveUserName();
-  const authorName = toDICOMPN(userName) || 'UNKNOWN^AUTHOR';
-  const sr = createDicomSRForSegmentation(segmentation, segmentationCharacteristics, authorName);
-  const srDataset = sr.dataset;
-  console.log('Generate SR .... done.');
+    srDataset = createDicomSRForSegmentation(segDataset, exportedSegments, authorName).dataset;
+  } catch (error) {
+    console.error('Segmentation export cancelled:', error);
+    uiNotificationService.show({
+      title: 'Segmentation not exported',
+      message:
+        error instanceof ExportNotAllowedError
+          ? error.message
+          : `The DICOM objects could not be generated. ${error.message}`,
+      type: 'error',
+    });
+    return;
+  }
 
   // If the CT StudyID==='', ohif add "No Study ID". This revert to the original value.
   // ---------------------------------------------
@@ -68,8 +64,30 @@ export function onSegmentationComplete(
     downloadDICOMData(segDataset, `seg_${timestamp}.dcm`);
     downloadDICOMData(srDataset, `sr_${timestamp}.dcm`);
   } else {
-    activeDatasource.store.dicom(segDataset);
-    activeDatasource.store.dicom(srDataset);
+    uiNotificationService.show({
+      title: 'Segmentation being stored',
+      message: 'Wait for the confirmation before leaving the page.',
+      type: 'info',
+    });
+
+    // The report is only sent once its segmentation is stored, so that it never refers to a
+    // missing object.
+    let isSegStored = false;
+    try {
+      await activeDatasource.store.dicom(segDataset);
+      isSegStored = true;
+      await activeDatasource.store.dicom(srDataset);
+    } catch (error) {
+      console.error('Segmentation storage failed:', error);
+      uiNotificationService.show({
+        title: isSegStored ? 'Report not stored' : 'Segmentation not stored',
+        message: isSegStored
+          ? 'The segmentation was stored, but the archive did not confirm its report. Complete the segmentation again to store both.'
+          : 'The archive did not confirm the storage. Complete the segmentation again.',
+        type: 'error',
+      });
+      return;
+    }
   }
 
   uiNotificationService.show({

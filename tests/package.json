@@ -1,0 +1,22 @@
+{
+  "name": "ohif-dicom-annotator-tests",
+  "private": true,
+  "description": "Runs the tests of the extension against the SEG adapters of several OHIF versions",
+  "scripts": {
+    "test": "jest"
+  },
+  "devDependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/preset-env": "7.28.5",
+    "@babel/preset-react": "7.28.5",
+    "@babel/preset-typescript": "7.28.5",
+    "@babel/runtime": "7.29.7",
+    "adapters-ohif-3.11": "npm:@cornerstonejs/adapters@4.5.13",
+    "adapters-ohif-3.13": "npm:@cornerstonejs/adapters@5.6.8",
+    "babel-jest": "29.7.0",
+    "dcmjs": "0.43.1",
+    "jest": "29.7.0",
+    "react": "18.3.1",
+    "zustand": "4.5.7"
+  }
+}
