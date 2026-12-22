@@ -94,18 +94,8 @@ export const CustomDropdownMenuContent = () => {
         true
       );
     },
-    storeSegmentation: async segmentationId => {
-      commandsManager.run({
-        commandName: 'storeSegmentation',
-        commandOptions: { segmentationId },
-        context: 'CORNERSTONE',
-      });
-    },
     onSegmentationDownloadRTSS: segmentationId => {
       commandsManager.run('downloadRTSS', { segmentationId });
-    },
-    onSegmentationDownload: segmentationId => {
-      commandsManager.run('downloadSegmentation', { segmentationId });
     },
     downloadCSVSegmentationReport: segmentationId => {
       commandsManager.run('downloadCSVSegmentationReport', { segmentationId });
@@ -140,17 +130,14 @@ export const CustomDropdownMenuContent = () => {
         <Icons.Rename className="text-foreground" />
         <span className="pl-2">{t('Rename')}</span>
       </DropdownMenuItem>
+      {/* The DICOM SEG is not offered here: without its report, the segments are not described. */}
       <DropdownMenuSub>
         <DropdownMenuSubTrigger className="pl-1">
-          <Icons.Export className="text-foreground" />
-          <span className="pl-2">{t('Download & Export')}</span>
+          <Icons.Download className="text-foreground" />
+          <span className="pl-2">{t('Download')}</span>
         </DropdownMenuSubTrigger>
         <DropdownMenuPortal>
           <DropdownMenuSubContent>
-            <DropdownMenuLabel className="flex items-center pl-0">
-              <Icons.Download className="h-5 w-5" />
-              <span className="pl-1">{t('Download')}</span>
-            </DropdownMenuLabel>
             <DropdownMenuItem
               onClick={e => {
                 e.preventDefault();
@@ -162,34 +149,11 @@ export const CustomDropdownMenuContent = () => {
             <DropdownMenuItem
               onClick={e => {
                 e.preventDefault();
-                actions.onSegmentationDownload(segmentationId);
-              }}
-              disabled={!allowExport}
-            >
-              {t('DICOM SEG')}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={e => {
-                e.preventDefault();
                 actions.onSegmentationDownloadRTSS(segmentationId);
               }}
               disabled={!allowExport}
             >
               {t('DICOM RTSS')}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel className="flex items-center pl-0">
-              <Icons.Export className="h-5 w-5" />
-              <span className="pl-1 pt-1">{t('Export')}</span>
-            </DropdownMenuLabel>
-            <DropdownMenuItem
-              onClick={e => {
-                e.preventDefault();
-                actions.storeSegmentation(segmentationId);
-              }}
-              disabled={!allowExport}
-            >
-              {t('DICOM SEG')}
             </DropdownMenuItem>
           </DropdownMenuSubContent>
         </DropdownMenuPortal>
